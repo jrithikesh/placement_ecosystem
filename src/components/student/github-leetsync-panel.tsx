@@ -7,11 +7,23 @@ import {
   CheckCircle2,
   ExternalLink,
   FolderGit2,
-  Github,
   Loader2,
   RefreshCw,
   Unplug,
 } from "lucide-react";
+
+function GitHubMark({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+      className={className ?? "h-4 w-4"}
+    >
+      <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11.1 11.1 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.08 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14 0 1.55-.01 2.79-.01 3.17 0 .31.21.66.79.55A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
+    </svg>
+  );
+}
 import { toast } from "sonner";
 import { apiFetch } from "@/lib/api/client";
 import type { GitHubRepositorySummary } from "@/lib/github/client";
@@ -126,11 +138,30 @@ export function GitHubLeetSyncPanel({
   }
 
   useEffect(() => {
-    if (connection && !connection.selected_repository_id) {
-      void loadRepositories();
+    if (!connection || connection.selected_repository_id) {
+      return;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connection?.id]);
+    let cancelled = false;
+    apiFetch<GitHubRepositorySummary[]>("/api/github/repositories").then(
+      (res) => {
+        if (cancelled) return;
+        if (res.data) {
+          setRepositories(res.data);
+          if (res.data.length > 0) {
+            const likelyLeet = res.data.find((r) =>
+              /leet|dsa|algo/i.test(r.name)
+            );
+            setSelectedRepoFullName(
+              (prev) => prev || (likelyLeet ?? res.data![0]).full_name
+            );
+          }
+        }
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [connection]);
 
   async function handleSelectRepository() {
     const repo = repositories.find(
@@ -249,7 +280,7 @@ export function GitHubLeetSyncPanel({
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/70 pb-4">
         <div className="flex items-start gap-3">
           <div className="rounded-md border border-border bg-[#202923] p-2.5 text-[#F5F2EA]">
-            <Github className="h-5 w-5" />
+            <GitHubMark className="h-5 w-5" />
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -339,7 +370,7 @@ export function GitHubLeetSyncPanel({
             <p className="text-xs text-muted-foreground">
               {oauthConfigured
                 ? "Read-only repository metadata and file contents are used solely to detect your LeetSync solutions."
-                : "GitHub App OAuth credentials (GITHUB_APP_CLIENT_ID, GITHUB_APP_CLIENT_SECRET, GITHUB_TOKEN_ENCRYPTION_KEY) are not configured on this server yet."}
+                : "GitHub App OAuth integration is not configured on this server yet. Contact your administrator or complete server environment setup."}
             </p>
           </div>
           {oauthConfigured ? (
@@ -348,13 +379,13 @@ export function GitHubLeetSyncPanel({
               className="gap-2 bg-[#202923] text-[#F5F2EA] hover:bg-[#202923]/90"
             >
               <a href="/api/github/connect">
-                <Github className="h-4 w-4" />
+                <GitHubMark className="h-4 w-4" />
                 Connect GitHub
               </a>
             </Button>
           ) : (
             <Button type="button" disabled variant="outline" className="gap-2">
-              <Github className="h-4 w-4" />
+              <GitHubMark className="h-4 w-4" />
               Connect GitHub (App Config Pending)
             </Button>
           )}

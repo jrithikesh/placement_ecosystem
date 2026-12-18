@@ -7,7 +7,7 @@ import type {
   GitHubConnectionRow,
   GitHubImportRow,
   GitHubSyncStatus,
-} from "@/types/database";
+} from "../../types/database";
 import { decryptGitHubToken } from "./crypto";
 import {
   fetchGitHubFileText,

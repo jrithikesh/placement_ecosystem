@@ -9,7 +9,7 @@ import {
   parseJsonBody,
 } from "@/lib/api/response";
 import { handleStudentDelete } from "@/lib/api/student-crud";
-import type { DsaAttemptUpdate } from "@/types/database";
+import type { DsaAttemptUpdate, Json } from "@/types/database";
 
 const TRACKED_MANUAL_OVERRIDE_KEYS = [
   "title",
@@ -60,28 +60,31 @@ export async function PATCH(
     return apiError("Record not found", 404);
   }
 
-  const input = validation.data;
+  const { ai_interview_notes, ...restInput } = validation.data;
   const overrideSet = new Set<string>(existing.manual_override_fields ?? []);
   for (const key of TRACKED_MANUAL_OVERRIDE_KEYS) {
-    if (key in input && input[key] !== undefined) {
+    if (key in validation.data && validation.data[key] !== undefined) {
       overrideSet.add(key);
     }
   }
 
   const updatePayload: DsaAttemptUpdate = {
-    ...input,
+    ...restInput,
+    ...(ai_interview_notes !== undefined
+      ? { ai_interview_notes: ai_interview_notes as Json | null }
+      : {}),
     manual_override_fields: Array.from(overrideSet),
   };
 
   if (
-    ("topic" in input && input.topic && input.topic !== "Metadata Pending") ||
-    ("difficulty" in input && input.difficulty)
+    ("topic" in restInput && restInput.topic && restInput.topic !== "Metadata Pending") ||
+    ("difficulty" in restInput && restInput.difficulty)
   ) {
     updatePayload.metadata_source = "manual";
     updatePayload.metadata_confidence = "verified";
   }
 
-  if (input.status === "Solved") {
+  if (restInput.status === "Solved") {
     updatePayload.verification_status = "manual";
   }
 

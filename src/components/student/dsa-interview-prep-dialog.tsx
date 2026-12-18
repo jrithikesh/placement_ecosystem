@@ -122,7 +122,7 @@ export function DsaInterviewPrepDialog({
           <DialogDescription className="flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">
             <span>{attempt.topic}</span>
             <span>·</span>
-            <span>{attempt.difficulty}</span>
+            <span>{attempt.difficulty ?? "Difficulty Pending"}</span>
             <span>·</span>
             <span>{attempt.platform}</span>
           </DialogDescription>

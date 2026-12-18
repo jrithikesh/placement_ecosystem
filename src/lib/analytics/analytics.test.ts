@@ -367,4 +367,54 @@ describe("Placement Analytics Engine", () => {
     assert.ok(recIds.includes("dsa-consistency-target"));
     assert.ok(recIds.includes("projects-finish-in-progress"));
   });
+
+  it("11. deduplicates manual and GitHub-imported copies and isolates unverified Synced from GitHub from verified Solved", () => {
+    const analytics = buildPlacementDashboardAnalytics(
+      makeDataset({
+        dsaAttempts: [
+          makeDsa("m1", {
+            title: "Two Sum",
+            problem_slug: "two-sum",
+            source: "manual",
+            status: "Solved",
+            difficulty: "Easy",
+            topic: "Arrays",
+            solved_at: "2026-12-18",
+          }),
+          makeDsa("g1", {
+            title: "Two Sum",
+            problem_slug: "two-sum",
+            source: "github",
+            status: "Synced from GitHub",
+            programming_language: "Python",
+            difficulty: "Easy",
+            topic: "Arrays",
+            solved_at: "2026-12-17",
+          }),
+          makeDsa("g2", {
+            title: "Mystery Graph",
+            problem_slug: "mystery-graph",
+            source: "github",
+            status: "Synced from GitHub",
+            programming_language: "C++",
+            difficulty: null,
+            topic: "Metadata Pending",
+            metadata_confidence: "pending",
+            solved_at: "2026-12-16",
+          }),
+        ],
+      })
+    );
+
+    assert.equal(analytics.dsa.totalAttempted, 2);
+    assert.equal(analytics.dsa.totalSolved, 1);
+    assert.equal(analytics.dsa.syncedUnverifiedCount, 1);
+    assert.equal(analytics.dsa.githubImportedCount, 2);
+    assert.equal(analytics.dsa.manualCount, 1);
+    assert.equal(analytics.dsa.metadataPendingCount, 1);
+    assert.equal(analytics.dsa.languageDistribution?.length, 2);
+    assert.ok(
+      !analytics.weakAreas.some((w) => w.area.includes("Metadata Pending"))
+    );
+  });
 });

@@ -55,6 +55,12 @@ export interface DsaAnalyticsSummary {
   totalSolved: number;
   activeAttemptedCount: number;
   needsRevisionCount: number;
+  syncedUnverifiedCount?: number;
+  githubImportedCount?: number;
+  manualCount?: number;
+  metadataPendingCount?: number;
+  uniqueProblemsCount?: number;
+  languageDistribution?: Array<{ language: string; count: number }>;
   currentStreak: number;
   longestStreak: number;
   activeDaysLast30: number;

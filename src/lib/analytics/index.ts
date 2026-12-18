@@ -107,6 +107,33 @@ function getHeatmapLevel(count: number): 0 | 1 | 2 | 3 | 4 {
   return 4;
 }
 
+function getCanonicalProblemKey(attempt: DsaAttemptRow): string {
+  if (attempt.problem_slug && attempt.problem_slug.trim()) {
+    return attempt.problem_slug.trim().toLowerCase();
+  }
+  if (attempt.problem_url) {
+    const m = /leetcode\.com\/problems\/([a-z0-9-]+)/i.exec(
+      attempt.problem_url
+    );
+    if (m?.[1]) {
+      return m[1].toLowerCase();
+    }
+  }
+  const slugified = attempt.title
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slugified || attempt.id;
+}
+
+const STATUS_PRIORITY: Record<DsaAttemptRow["status"], number> = {
+  Solved: 4,
+  "Needs Revision": 3,
+  Attempted: 2,
+  "Synced from GitHub": 1,
+};
+
 export function computeDsaAnalytics(
   attempts: DsaAttemptRow[],
   todayIso: string
@@ -118,6 +145,49 @@ export function computeDsaAnalytics(
   let totalSolved = 0;
   let activeAttemptedCount = 0;
   let needsRevisionCount = 0;
+  let syncedUnverifiedCount = 0;
+  let githubImportedCount = 0;
+  let manualCount = 0;
+  let metadataPendingCount = 0;
+
+  const languageCounts = new Map<string, number>();
+  for (const rawAttempt of attempts) {
+    if ((rawAttempt.source ?? "manual") === "github") {
+      githubImportedCount += 1;
+    } else {
+      manualCount += 1;
+    }
+    if (
+      rawAttempt.difficulty === null ||
+      rawAttempt.difficulty === undefined ||
+      rawAttempt.topic === "Metadata Pending" ||
+      rawAttempt.metadata_confidence === "pending"
+    ) {
+      metadataPendingCount += 1;
+    }
+    const lang = rawAttempt.programming_language?.trim();
+    if (lang) {
+      languageCounts.set(lang, (languageCounts.get(lang) ?? 0) + 1);
+    }
+  }
+
+  // Deduplicate manual + GitHub copies representing the same underlying problem
+  // while preserving highest verification/solved status (never downgrading Solved).
+  const deduplicatedMap = new Map<string, DsaAttemptRow>();
+  for (const attempt of attempts) {
+    const key = getCanonicalProblemKey(attempt);
+    const existing = deduplicatedMap.get(key);
+    if (!existing) {
+      deduplicatedMap.set(key, attempt);
+      continue;
+    }
+    const existingRank = STATUS_PRIORITY[existing.status] ?? 0;
+    const incomingRank = STATUS_PRIORITY[attempt.status] ?? 0;
+    if (incomingRank > existingRank) {
+      deduplicatedMap.set(key, attempt);
+    }
+  }
+  const uniqueAttempts = Array.from(deduplicatedMap.values());
 
   const difficultyDistribution = {
     easy: { total: 0, solved: 0 },
@@ -144,7 +214,9 @@ export function computeDsaAnalytics(
 
   const solvedDatesCount = new Map<string, number>();
 
-  for (const attempt of attempts) {
+  for (const attempt of uniqueAttempts) {
+    // Only independently verified / manually marked Solved counts as accepted Solved.
+    // "Synced from GitHub" indicates a solution exists in git, not verified LeetCode acceptance.
     const isSolved = attempt.status === "Solved";
     if (isSolved) {
       totalSolved += 1;
@@ -152,18 +224,19 @@ export function computeDsaAnalytics(
       activeAttemptedCount += 1;
     } else if (attempt.status === "Needs Revision") {
       needsRevisionCount += 1;
+    } else if (attempt.status === "Synced from GitHub") {
+      syncedUnverifiedCount += 1;
     }
 
-    const diffKey = attempt.difficulty.toLowerCase() as
-      | "easy"
-      | "medium"
-      | "hard";
-    difficultyDistribution[diffKey].total += 1;
-    if (isSolved) {
-      difficultyDistribution[diffKey].solved += 1;
+    const diffKey = attempt.difficulty?.toLowerCase();
+    if (diffKey === "easy" || diffKey === "medium" || diffKey === "hard") {
+      difficultyDistribution[diffKey].total += 1;
+      if (isSolved) {
+        difficultyDistribution[diffKey].solved += 1;
+      }
     }
 
-    const topicName = attempt.topic.trim() || "Other";
+    const topicName = attempt.topic.trim() || "Metadata Pending";
     const entry = topicMap.get(topicName) ?? {
       topic: topicName,
       totalAttempts: 0,
@@ -187,13 +260,13 @@ export function computeDsaAnalytics(
       } else if (attempt.difficulty === "Medium") {
         entry.mediumSolved += 1;
         entry.weightedSolvedPoints += 2;
-      } else {
+      } else if (attempt.difficulty === "Hard") {
         entry.hardSolved += 1;
         entry.weightedSolvedPoints += 3;
       }
     } else if (attempt.status === "Attempted") {
       entry.attemptedCount += 1;
-    } else {
+    } else if (attempt.status === "Needs Revision") {
       entry.needsRevisionCount += 1;
     }
     entry.masteryPercentage = Math.min(
@@ -263,12 +336,22 @@ export function computeDsaAnalytics(
 
   const topicBreakdown = Array.from(topicMap.values());
 
+  const languageDistribution = Array.from(languageCounts.entries())
+    .map(([language, count]) => ({ language, count }))
+    .sort((a, b) => b.count - a.count || a.language.localeCompare(b.language));
+
   return {
     dsa: {
-      totalAttempted: attempts.length,
+      totalAttempted: uniqueAttempts.length,
       totalSolved,
       activeAttemptedCount,
       needsRevisionCount,
+      syncedUnverifiedCount,
+      githubImportedCount,
+      manualCount,
+      metadataPendingCount,
+      uniqueProblemsCount: uniqueAttempts.length,
+      languageDistribution,
       currentStreak,
       longestStreak,
       activeDaysLast30,
@@ -651,6 +734,9 @@ export function detectWeakAreas(params: {
   // 1. DSA Weak Areas (only evaluate when the student has logged DSA activity)
   if (params.dsa.totalAttempted > 0) {
     for (const topic of params.topicBreakdown) {
+      if (topic.topic === "Metadata Pending") {
+        continue;
+      }
       // Avoid flagging completely unstarted canonical topics until the student has meaningful overall volume (>= 5 attempts)
       const isAttemptedTopic = topic.totalAttempts > 0;
       const shouldEvaluateUnstarted = params.dsa.totalAttempted >= 5;

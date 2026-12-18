@@ -124,7 +124,7 @@ function buildInterviewPrepPrompt(attempt: DsaAttemptRow): string {
     `Problem Title: ${attempt.title}`,
     `Platform: ${attempt.platform}`,
     `Topic: ${attempt.topic}`,
-    `Difficulty: ${attempt.difficulty}`,
+    `Difficulty: ${attempt.difficulty ?? "Unknown / Metadata Pending"}`,
     `Student Status: ${attempt.status}`,
     attempt.problem_url ? `Reference URL: ${attempt.problem_url}` : null,
     attempt.notes ? `Student Notes: ${attempt.notes}` : null,
