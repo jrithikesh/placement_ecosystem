@@ -2,6 +2,13 @@
 
 A campus-level placement preparation and career intelligence platform built with a modular monolithic Next.js App Router architecture and Supabase PostgreSQL.
 
+## Project Documentation & Hackathon Submission Report
+
+- **Full Project Report (Markdown):** [INFINIX 26 Project Report (`docs/INFINIX_26_PROJECT_REPORT.md`)](docs/INFINIX_26_PROJECT_REPORT.md)
+- **Formatted Submission Report (PDF):** [INFINIX 26 Project Report PDF (`docs/INFINIX_26_PROJECT_REPORT.pdf`)](docs/INFINIX_26_PROJECT_REPORT.pdf)
+
+> Comprehensive 24-section engineering and product documentation covering problem statement compliance, core tracking modules, Career DNA, Placement Risk & Recovery, 5-Round AI Interview Arena, Consent-Gated Recruiter Portal, per-student GitHub–LeetSync workflow, architecture diagrams, 18-table PostgreSQL RLS schema, scoring methodologies, and verification evidence.
+
 ## Technology Stack
 
 - **Framework:** Next.js 16 (App Router), React 19, TypeScript
