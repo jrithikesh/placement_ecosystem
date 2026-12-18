@@ -12,3 +12,4 @@ export * from "./career-dna";
 export * from "./risk-recovery";
 export * from "./recruiter";
 export * from "./interview-arena";
+export * from "./github";

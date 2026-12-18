@@ -10,7 +10,32 @@ export type SkillProficiency = "Beginner" | "Intermediate" | "Advanced";
 
 export type DsaDifficulty = "Easy" | "Medium" | "Hard";
 
-export type DsaStatus = "Solved" | "Attempted" | "Needs Revision";
+export type DsaStatus =
+  | "Solved"
+  | "Attempted"
+  | "Needs Revision"
+  | "Synced from GitHub";
+
+export type DsaSource = "manual" | "github";
+export type DsaMetadataSource =
+  | "manual"
+  | "github_file"
+  | "github_readme"
+  | "external_api"
+  | "pending";
+export type DsaMetadataConfidence = "verified" | "inferred" | "pending";
+export type DsaVerificationStatus =
+  | "manual"
+  | "github_solution_uploaded"
+  | "leetcode_verified"
+  | "attempted";
+export type GitHubSyncStatus =
+  | "connected"
+  | "syncing"
+  | "completed"
+  | "no_new_problems"
+  | "failed"
+  | "disconnected";
 
 export type ProjectStatus = "In Progress" | "Completed";
 
@@ -112,12 +137,22 @@ export type DsaAttemptRow = {
   platform: string;
   problem_url: string | null;
   topic: string;
-  difficulty: DsaDifficulty;
+  difficulty: DsaDifficulty | null;
   status: DsaStatus;
   notes: string | null;
   ai_interview_notes: Json | null;
   solved_at: string | null;
   created_at: string;
+  source?: DsaSource;
+  source_repository_url?: string | null;
+  source_file_url?: string | null;
+  source_file_path?: string | null;
+  problem_slug?: string | null;
+  programming_language?: string | null;
+  metadata_source?: DsaMetadataSource;
+  metadata_confidence?: DsaMetadataConfidence;
+  verification_status?: DsaVerificationStatus;
+  manual_override_fields?: string[];
 };
 
 export type DsaAttemptInsert = {
@@ -127,12 +162,22 @@ export type DsaAttemptInsert = {
   platform: string;
   problem_url?: string | null;
   topic: string;
-  difficulty: DsaDifficulty;
+  difficulty?: DsaDifficulty | null;
   status: DsaStatus;
   notes?: string | null;
   ai_interview_notes?: Json | null;
   solved_at?: string | null;
   created_at?: string;
+  source?: DsaSource;
+  source_repository_url?: string | null;
+  source_file_url?: string | null;
+  source_file_path?: string | null;
+  problem_slug?: string | null;
+  programming_language?: string | null;
+  metadata_source?: DsaMetadataSource;
+  metadata_confidence?: DsaMetadataConfidence;
+  verification_status?: DsaVerificationStatus;
+  manual_override_fields?: string[];
 };
 
 export type DsaAttemptUpdate = {
@@ -142,13 +187,95 @@ export type DsaAttemptUpdate = {
   platform?: string;
   problem_url?: string | null;
   topic?: string;
-  difficulty?: DsaDifficulty;
+  difficulty?: DsaDifficulty | null;
   status?: DsaStatus;
   notes?: string | null;
   ai_interview_notes?: Json | null;
   solved_at?: string | null;
   created_at?: string;
+  source?: DsaSource;
+  source_repository_url?: string | null;
+  source_file_url?: string | null;
+  source_file_path?: string | null;
+  problem_slug?: string | null;
+  programming_language?: string | null;
+  metadata_source?: DsaMetadataSource;
+  metadata_confidence?: DsaMetadataConfidence;
+  verification_status?: DsaVerificationStatus;
+  manual_override_fields?: string[];
 };
+
+export type GitHubConnectionRow = {
+  id: string;
+  student_id: string;
+  github_user_id: number;
+  github_username: string;
+  github_profile_url: string;
+  avatar_url: string | null;
+  selected_repository_id: number | null;
+  selected_repository_name: string | null;
+  selected_repository_url: string | null;
+  selected_repository_branch: string | null;
+  access_token_encrypted: string | null;
+  token_expires_at: string | null;
+  connected_at: string;
+  last_synced_at: string | null;
+  sync_status: GitHubSyncStatus;
+  sync_error: string | null;
+  last_imported_count: number;
+  updated_at: string;
+};
+
+export type GitHubConnectionInsert = {
+  id?: string;
+  student_id: string;
+  github_user_id: number;
+  github_username: string;
+  github_profile_url: string;
+  avatar_url?: string | null;
+  selected_repository_id?: number | null;
+  selected_repository_name?: string | null;
+  selected_repository_url?: string | null;
+  selected_repository_branch?: string | null;
+  access_token_encrypted?: string | null;
+  token_expires_at?: string | null;
+  connected_at?: string;
+  last_synced_at?: string | null;
+  sync_status?: GitHubSyncStatus;
+  sync_error?: string | null;
+  last_imported_count?: number;
+  updated_at?: string;
+};
+
+export type GitHubConnectionUpdate = Partial<GitHubConnectionInsert>;
+
+export type GitHubImportRow = {
+  id: string;
+  student_id: string;
+  repository_id: number;
+  file_path: string;
+  commit_sha: string;
+  blob_sha: string | null;
+  problem_slug: string | null;
+  dsa_attempt_id: string;
+  imported_at: string;
+  last_updated_at: string;
+};
+
+export type GitHubImportInsert = {
+  id?: string;
+  student_id: string;
+  repository_id: number;
+  file_path: string;
+  commit_sha: string;
+  blob_sha?: string | null;
+  problem_slug?: string | null;
+  dsa_attempt_id: string;
+  imported_at?: string;
+  last_updated_at?: string;
+};
+
+export type GitHubImportUpdate = Partial<GitHubImportInsert>;
 
 export type ProjectRow = {
   id: string;
@@ -713,6 +840,41 @@ export type Database = {
         Insert: RecruiterNoteInsert;
         Update: RecruiterNoteUpdate;
         Relationships: [];
+      };
+      github_connections: {
+        Row: GitHubConnectionRow;
+        Insert: GitHubConnectionInsert;
+        Update: GitHubConnectionUpdate;
+        Relationships: [
+          {
+            foreignKeyName: "github_connections_student_id_fkey";
+            columns: ["student_id"];
+            isOneToOne: true;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      github_imports: {
+        Row: GitHubImportRow;
+        Insert: GitHubImportInsert;
+        Update: GitHubImportUpdate;
+        Relationships: [
+          {
+            foreignKeyName: "github_imports_student_id_fkey";
+            columns: ["student_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "github_imports_dsa_attempt_id_fkey";
+            columns: ["dsa_attempt_id"];
+            isOneToOne: false;
+            referencedRelation: "dsa_attempts";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       interview_arena_sessions: {
         Row: InterviewArenaSessionRow;

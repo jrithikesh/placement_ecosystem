@@ -25,6 +25,7 @@ export const dsaStatusValues = [
   "Solved",
   "Attempted",
   "Needs Revision",
+  "Synced from GitHub",
 ] as const;
 
 export const dsaAttemptSchema = z.object({
@@ -44,7 +45,10 @@ export const dsaAttemptSchema = z.object({
     .trim()
     .min(2, "Topic is required")
     .max(80, "Topic must be at most 80 characters"),
-  difficulty: z.enum(dsaDifficultyValues),
+  difficulty: z
+    .union([z.enum(dsaDifficultyValues), z.null()])
+    .optional()
+    .default("Medium"),
   status: z.enum(dsaStatusValues),
   notes: optionalTrimmedTextSchema(2000),
   ai_interview_notes: z.record(z.string(), z.unknown()).nullable().optional(),

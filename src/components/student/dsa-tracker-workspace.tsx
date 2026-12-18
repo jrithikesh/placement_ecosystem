@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Code2,
   ExternalLink,
+  GitBranch,
   Loader2,
   Pencil,
   Plus,
@@ -17,6 +18,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { DsaAttemptRow, Json } from "@/types/database";
+import type { PublicGitHubConnection } from "@/lib/github/sync";
 import {
   DSA_TOPICS,
   dsaAttemptSchema,
@@ -29,6 +31,7 @@ import {
   type InterviewPrepNotes,
 } from "@/lib/validators/interview-prep";
 import { apiRequest } from "@/lib/api/client";
+import { GitHubLeetSyncPanel } from "./github-leetsync-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -59,6 +62,9 @@ import {
 
 interface DsaTrackerWorkspaceProps {
   initialAttempts: DsaAttemptRow[];
+  initialGitHubConnection?: PublicGitHubConnection | null;
+  oauthConfigured?: boolean;
+  githubCallbackBanner?: { type: "error" | "success"; message: string } | null;
 }
 
 function difficultyBadgeClass(difficulty: DsaAttemptRow["difficulty"]) {
@@ -69,6 +75,8 @@ function difficultyBadgeClass(difficulty: DsaAttemptRow["difficulty"]) {
       return "border-[#C58A55]/50 bg-[#C58A55]/15 text-[#202923]";
     case "Hard":
       return "border-destructive/40 bg-destructive/10 text-destructive";
+    default:
+      return "border-border bg-muted text-muted-foreground";
   }
 }
 
@@ -80,6 +88,23 @@ function statusBadgeClass(status: DsaAttemptRow["status"]) {
       return "border-[#A9B7C7] bg-[#A9B7C7]/30 text-[#202923]";
     case "Needs Revision":
       return "border-[#C58A55] bg-[#C58A55]/20 text-[#202923]";
+    case "Synced from GitHub":
+      return "border-[#202923]/30 bg-[#202923]/10 text-[#202923]";
+  }
+}
+
+function formatMetadataSourceLabel(source?: DsaAttemptRow["metadata_source"]): string {
+  switch (source) {
+    case "github_readme":
+      return "README Metadata";
+    case "external_api":
+      return "Catalog Enriched";
+    case "github_file":
+      return "File Inferred";
+    case "pending":
+      return "Metadata Pending";
+    default:
+      return "Manual";
   }
 }
 
@@ -89,6 +114,9 @@ function getTodayIso(): string {
 
 export function DsaTrackerWorkspace({
   initialAttempts,
+  initialGitHubConnection = null,
+  oauthConfigured = false,
+  githubCallbackBanner = null,
 }: DsaTrackerWorkspaceProps) {
   const router = useRouter();
   const [attempts, setAttempts] = useState<DsaAttemptRow[]>(initialAttempts);
@@ -135,11 +163,24 @@ export function DsaTrackerWorkspace({
     let solved = 0;
     let attempted = 0;
     let needsRevision = 0;
+    let githubImported = 0;
+    let metadataPending = 0;
 
     for (const item of attempts) {
       if (item.status === "Solved") solved += 1;
       else if (item.status === "Attempted") attempted += 1;
       else if (item.status === "Needs Revision") needsRevision += 1;
+
+      if ((item.source ?? "manual") === "github") {
+        githubImported += 1;
+      }
+      if (
+        item.metadata_confidence === "pending" ||
+        item.topic === "Metadata Pending" ||
+        item.difficulty === null
+      ) {
+        metadataPending += 1;
+      }
     }
 
     return {
@@ -147,8 +188,29 @@ export function DsaTrackerWorkspace({
       solved,
       attempted,
       needsRevision,
+      githubImported,
+      metadataPending,
     };
   }, [attempts]);
+
+  const languageBreakdown = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of attempts) {
+      const lang = item.programming_language?.trim();
+      if (!lang) continue;
+      map.set(lang, (map.get(lang) ?? 0) + 1);
+    }
+    return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
+  }, [attempts]);
+
+  async function refreshAttemptsFromApi() {
+    try {
+      const latest = await apiRequest<DsaAttemptRow[]>("/api/dsa");
+      setAttempts(latest);
+    } catch {
+      router.refresh();
+    }
+  }
 
   const topicBreakdown = useMemo(() => {
     const map = new Map<string, { total: number; solved: number }>();
@@ -196,8 +258,8 @@ export function DsaTrackerWorkspace({
       title: item.title,
       platform: item.platform,
       problem_url: item.problem_url ?? "",
-      topic: item.topic,
-      difficulty: item.difficulty,
+      topic: item.topic === "Metadata Pending" ? "Arrays" : item.topic,
+      difficulty: item.difficulty ?? "Medium",
       status: item.status,
       notes: item.notes ?? "",
       solved_at: item.solved_at ?? "",
@@ -365,46 +427,56 @@ export function DsaTrackerWorkspace({
       <ModuleHeader
         eyebrow="Algorithmic Readiness"
         title="DSA Tracker"
-        description="Log solved problems, track revision queues, and monitor coverage across core data structures and algorithms."
+        description="Synchronize LeetSync solutions automatically from your personal GitHub repository, inspect topic & language coverage, and manage revision queues."
         action={
           <Button
             type="button"
+            variant="outline"
             onClick={openAddDialog}
-            className="gap-2 bg-[#202923] text-[#F5F2EA] hover:bg-[#202923]/90"
+            className="gap-2 border-border bg-card text-foreground hover:bg-secondary"
           >
             <Plus className="h-4 w-4" />
-            Log Problem
+            Add Manual Entry
           </Button>
         }
+      />
+
+      {/* GitHub / LeetSync Connection Panel */}
+      <GitHubLeetSyncPanel
+        initialConnection={initialGitHubConnection}
+        oauthConfigured={oauthConfigured}
+        metadataPendingCount={counts.metadataPending}
+        callbackBanner={githubCallbackBanner}
+        onSyncCompleted={refreshAttemptsFromApi}
       />
 
       {/* Summary Counts */}
       <section
         aria-label="DSA summary counts"
-        className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+        className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5"
       >
         <div className="rounded-md border border-border bg-card p-4">
           <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-            Total Logged
+            Total Problems
           </p>
           <p className="mt-1 text-2xl font-semibold text-foreground">
             {counts.total}
           </p>
         </div>
+        <div className="rounded-md border border-[#202923]/30 bg-card p-4">
+          <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+            GitHub Imported
+          </p>
+          <p className="mt-1 text-2xl font-semibold text-foreground">
+            {counts.githubImported}
+          </p>
+        </div>
         <div className="rounded-md border border-[#B7C7AE] bg-[#B7C7AE]/20 p-4">
           <p className="font-mono text-[11px] uppercase tracking-wider text-[#202923]">
-            Solved
+            Verified Solved
           </p>
           <p className="mt-1 text-2xl font-semibold text-[#202923]">
             {counts.solved}
-          </p>
-        </div>
-        <div className="rounded-md border border-[#A9B7C7] bg-[#A9B7C7]/20 p-4">
-          <p className="font-mono text-[11px] uppercase tracking-wider text-[#202923]">
-            Attempted
-          </p>
-          <p className="mt-1 text-2xl font-semibold text-[#202923]">
-            {counts.attempted}
           </p>
         </div>
         <div className="rounded-md border border-[#C58A55]/60 bg-[#C58A55]/15 p-4">
@@ -415,7 +487,36 @@ export function DsaTrackerWorkspace({
             {counts.needsRevision}
           </p>
         </div>
+        <div className="rounded-md border border-[#A9B7C7] bg-[#A9B7C7]/20 p-4">
+          <p className="font-mono text-[11px] uppercase tracking-wider text-[#202923]">
+            Metadata Pending
+          </p>
+          <p className="mt-1 text-2xl font-semibold text-[#202923]">
+            {counts.metadataPending}
+          </p>
+        </div>
       </section>
+
+      {languageBreakdown.length > 0 && (
+        <section className="rounded-md border border-border bg-card p-5">
+          <h2 className="font-mono text-xs uppercase tracking-[0.16em] text-muted-foreground">
+            Programming Language Distribution
+          </h2>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {languageBreakdown.map(([lang, count]) => (
+              <span
+                key={lang}
+                className="inline-flex items-center gap-2 rounded-sm border border-border bg-background px-3 py-1.5 text-xs text-foreground"
+              >
+                <span className="font-medium">{lang}</span>
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  {count} file{count === 1 ? "" : "s"}
+                </span>
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Topic-wise Breakdown */}
       {topicBreakdown.length > 0 && (
@@ -545,6 +646,17 @@ export function DsaTrackerWorkspace({
                     <h3 className="text-base font-semibold text-foreground">
                       {item.title}
                     </h3>
+                    <span
+                      className={`rounded-sm border px-2 py-0.5 font-mono text-[10px] font-medium ${
+                        (item.source ?? "manual") === "github"
+                          ? "border-[#202923]/30 bg-[#202923] text-[#F5F2EA]"
+                          : "border-border bg-secondary text-foreground"
+                      }`}
+                    >
+                      {(item.source ?? "manual") === "github"
+                        ? "GitHub Imported"
+                        : "Manually Added"}
+                    </span>
                     {item.problem_url && (
                       <a
                         href={item.problem_url}
@@ -562,6 +674,17 @@ export function DsaTrackerWorkspace({
                         {item.platform}
                       </span>
                     )}
+                    {item.source_file_url && (
+                      <a
+                        href={item.source_file_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-foreground underline underline-offset-4"
+                      >
+                        <GitBranch className="h-3 w-3 text-[#C58A55]" />
+                        Solution File
+                      </a>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -573,7 +696,7 @@ export function DsaTrackerWorkspace({
                         item.difficulty
                       )}`}
                     >
-                      {item.difficulty}
+                      {item.difficulty ?? "Difficulty Pending"}
                     </span>
                     <span
                       className={`rounded-sm border px-2 py-0.5 font-mono text-[11px] font-medium ${statusBadgeClass(
@@ -582,6 +705,16 @@ export function DsaTrackerWorkspace({
                     >
                       {item.status}
                     </span>
+                    {item.programming_language && (
+                      <span className="rounded-sm border border-border bg-background px-2 py-0.5 font-mono text-[11px] text-foreground">
+                        {item.programming_language}
+                      </span>
+                    )}
+                    {(item.source ?? "manual") === "github" && (
+                      <span className="rounded-sm border border-border/80 bg-secondary/40 px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
+                        {formatMetadataSourceLabel(item.metadata_source)}
+                      </span>
+                    )}
                     {item.solved_at && (
                       <span className="font-mono text-[11px] text-muted-foreground">
                         Date: {item.solved_at}
@@ -725,7 +858,10 @@ export function DsaTrackerWorkspace({
                   control={form.control}
                   name="topic"
                   render={({ field }) => (
-                    <Select value={field.value} onValueChange={field.onChange}>
+                    <Select
+                      value={field.value ?? "Medium"}
+                      onValueChange={field.onChange}
+                    >
                       <SelectTrigger id="dsa-topic">
                         <SelectValue placeholder="Select topic" />
                       </SelectTrigger>
@@ -748,7 +884,10 @@ export function DsaTrackerWorkspace({
                   control={form.control}
                   name="difficulty"
                   render={({ field }) => (
-                    <Select value={field.value} onValueChange={field.onChange}>
+                    <Select
+                      value={field.value ?? "Medium"}
+                      onValueChange={field.onChange}
+                    >
                       <SelectTrigger id="dsa-difficulty">
                         <SelectValue placeholder="Select difficulty" />
                       </SelectTrigger>
@@ -773,7 +912,10 @@ export function DsaTrackerWorkspace({
                   control={form.control}
                   name="status"
                   render={({ field }) => (
-                    <Select value={field.value} onValueChange={field.onChange}>
+                    <Select
+                      value={field.value ?? "Medium"}
+                      onValueChange={field.onChange}
+                    >
                       <SelectTrigger id="dsa-status">
                         <SelectValue placeholder="Select status" />
                       </SelectTrigger>
